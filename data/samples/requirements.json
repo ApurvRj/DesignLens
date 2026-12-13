@@ -1,0 +1,27 @@
+[
+  {
+    "id": "parking-lot",
+    "title": "Parking Lot System",
+    "requirement": "Design a multi-floor parking lot system supporting motorcycles, cars, and trucks, with compact, large, and handicapped parking spots, entry/exit gates, ticket generation, and flexible hourly or flat pricing strategies."
+  },
+  {
+    "id": "elevator-system",
+    "title": "Elevator Control System",
+    "requirement": "Design an elevator control system for a multi-floor building with multiple elevators, internal and external button panels, state transitions (idle, moving up, moving down, maintenance), display observers, and pluggable elevator scheduling strategies."
+  },
+  {
+    "id": "bookmyshow",
+    "title": "Movie Ticket Booking (BookMyShow)",
+    "requirement": "Design an online movie ticket booking system supporting theaters, screens, shows, seat locking with expiration, multiple payment methods, booking notifications, and ticket generation."
+  },
+  {
+    "id": "vending-machine",
+    "title": "Vending Machine",
+    "requirement": "Design a vending machine supporting product inventory racks, coin/note insertion, state-driven dispensing (Idle, HasMoney, Dispensing, SoldOut), change calculation, and refund handling."
+  },
+  {
+    "id": "atm-system",
+    "title": "ATM System",
+    "requirement": "Design an ATM system supporting card insertion, PIN authentication, balance inquiry, cash withdrawal with denomination dispenser chain, transaction logging, and account updates."
+  }
+]

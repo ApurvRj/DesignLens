@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DesignLens — AI Low-Level Design Visualizer</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Geist:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="/vendor/mermaid.min.js"></script>
+</head>
+<body>
+  <div class="studio-shell">
+    <!-- LEFT RAIL: Prompt, Text & Iteration Studio -->
+    <aside class="left-rail">
+      <header class="rail-header">
+        <div class="brand-wrap">
+          <div class="brand-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="7" rx="1"/>
+              <rect x="14" y="3" width="7" height="7" rx="1"/>
+              <rect x="14" y="14" width="7" height="7" rx="1"/>
+              <path d="M10 6.5h4M17.5 10v4"/>
+            </svg>
+          </div>
+          <div>
+            <h1 class="brand-title">DesignLens</h1>
+            <p class="brand-subtitle" id="projectSubtitle">AI Low-Level Design Studio</p>
+          </div>
+        </div>
+
+        <div class="rail-header-right">
+          <button class="icon-btn" id="themeToggleBtn" type="button" title="Toggle light/dark theme" aria-label="Toggle theme">
+            <svg id="themeIconSun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="hidden">
+              <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/>
+            </svg>
+            <svg id="themeIconMoon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+            </svg>
+          </button>
+          <span class="version-pill" id="versionBadge">v0 · Ready</span>
+        </div>
+      </header>
+
+      <div class="rail-scroll">
+        <!-- Create Design Card (AI Prompt / Mermaid Text / Code AST) -->
+        <section class="input-card">
+          <div class="mode-tabs" role="tablist">
+            <button class="mode-tab active" id="tabGenerate" data-mode="generate" type="button">AI Prompt</button>
+            <button class="mode-tab" id="tabText" data-mode="text" type="button">Mermaid Text</button>
+            <button class="mode-tab" id="tabAnalyze" data-mode="analyze" type="button">Code (AST)</button>
+          </div>
+
+          <!-- AI Prompt Pane -->
+          <div id="generatePane" class="mode-pane">
+            <label class="field-label" for="requirementInput">Describe system requirement</label>
+            <textarea
+              id="requirementInput"
+              rows="4"
+              placeholder="e.g. Design a multi-floor parking lot supporting motorcycles, cars, and trucks with pricing strategies..."
+            ></textarea>
+            <div class="preset-row" id="requirementPresets"></div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="includeSequenceGen" checked />
+              <span>Generate companion Sequence Flow</span>
+            </label>
+            <button class="btn btn-primary btn-full" id="generateBtn" type="button">
+              Generate LLD
+            </button>
+          </div>
+
+          <!-- Mermaid Text Pane -->
+          <div id="textPane" class="mode-pane hidden">
+            <div class="row-between">
+              <label class="field-label" for="textMermaidInput">Mermaid classDiagram text</label>
+              <button class="chip-btn" id="loadTextTemplateBtn" type="button">Load Starter</button>
+            </div>
+            <textarea
+              id="textMermaidInput"
+              class="mono-textarea"
+              rows="6"
+              placeholder="classDiagram&#10;    class PaymentIntent {&#10;        +authorize() Receipt&#10;    }"
+            ></textarea>
+            <button class="btn btn-primary btn-full" id="createFromTextBtn" type="button">
+              Visualize Text Diagram
+            </button>
+          </div>
+
+          <!-- Code AST Pane -->
+          <div id="analyzePane" class="mode-pane hidden">
+            <div class="row-between">
+              <label class="field-label" for="codeInput">Python or Java code</label>
+              <select id="languageSelect" class="select-sm">
+                <option value="auto">Auto-detect</option>
+                <option value="python">Python</option>
+                <option value="java">Java</option>
+              </select>
+            </div>
+            <textarea
+              id="codeInput"
+              class="mono-textarea"
+              rows="6"
+              placeholder="Paste Python or Java classes here..."
+            ></textarea>
+            <div class="preset-row" id="codePresets"></div>
+            <button class="btn btn-primary btn-full" id="analyzeBtn" type="button">
+              Analyze Code Structure
+            </button>
+          </div>
+        </section>
+
+        <!-- Iteration History Thread -->
+        <div class="thread-header">
+          <span class="thread-title">Iteration History</span>
+          <span class="version-card-meta" id="versionCountLabel">0 versions</span>
+        </div>
+
+        <div class="version-thread" id="versionList">
+          <div class="version-empty">
+            Create a design via AI Prompt, Mermaid Text, or Code AST to start iterating.
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Prompt Composer & Quick-Refine Chips -->
+      <div class="composer-dock">
+        <div>
+          <span class="field-label">Quick-refine architecture</span>
+          <div class="quick-chips">
+            <button class="chip-btn chip-accent" data-instruction="Fix SOLID violations and decouple concrete dependencies" data-apply-solid="true" disabled type="button">
+              Auto-Fix SOLID
+            </button>
+            <button class="chip-btn" data-instruction="Apply Strategy pattern for extensible policies" disabled type="button">
+              + Strategy
+            </button>
+            <button class="chip-btn" data-instruction="Apply Observer pattern for event notifications" disabled type="button">
+              + Observer
+            </button>
+            <button class="chip-btn" data-instruction="Apply Factory pattern for object creation" disabled type="button">
+              + Factory
+            </button>
+          </div>
+        </div>
+
+        <form id="promptForm">
+          <textarea
+            id="iterateInput"
+            rows="2"
+            placeholder="Iterate on this LLD (e.g. Add CircuitBreaker, Rename Cart to ShoppingCart)..."
+            disabled
+          ></textarea>
+          <div class="composer-footer" style="margin-top: 8px;">
+            <span class="version-card-meta" id="iterateHint">Create a design first</span>
+            <button class="btn btn-primary btn-sm" id="iterateBtn" type="submit" disabled>
+              Iterate LLD
+            </button>
+          </div>
+        </form>
+      </div>
+    </aside>
+
+    <!-- RIGHT WORKSPACE: Blueprint Diagram Canvas -->
+    <main class="right-canvas">
+      <!-- Floating Top Studio Bar -->
+      <header class="studio-topbar">
+        <div class="view-tablist" role="tablist" aria-label="LLD diagram views">
+          <button class="diagram-tab active" data-view="diagram" type="button">
+            Class Diagram
+          </button>
+          <button class="diagram-tab" data-view="sequence" type="button">
+            Sequence Flow
+          </button>
+          <button class="diagram-tab" data-view="review" type="button">
+            Review &amp; Patterns
+          </button>
+          <button class="diagram-tab" data-view="entities" type="button">
+            Entities &amp; Relations
+          </button>
+          <button class="diagram-tab" data-view="editor" type="button">
+            Edit Mermaid
+          </button>
+        </div>
+
+        <div class="topbar-controls">
+          <div class="zoom-group" id="zoomControls">
+            <button class="icon-btn" id="zoomOutBtn" type="button" title="Zoom out" aria-label="Zoom out">−</button>
+            <span class="zoom-label" id="zoomLabel">100%</span>
+            <button class="icon-btn" id="zoomInBtn" type="button" title="Zoom in" aria-label="Zoom in">+</button>
+            <button class="icon-btn" id="zoomResetBtn" type="button" title="Reset pan and zoom">Reset</button>
+          </div>
+
+          <a class="btn btn-sm" href="/info.html" title="View architecture, diagrams, and flow guide" style="text-decoration:none;">
+            Info &amp; Flow
+          </a>
+
+          <button class="btn" id="finalizeBtn" type="button" disabled>
+            Finalize Design
+          </button>
+
+          <button class="btn btn-primary" id="openExportBtn" type="button" disabled>
+            Export LLD
+          </button>
+        </div>
+      </header>
+
+      <!-- DIAGRAM VIEWPORT -->
+      <section class="stage-wrapper">
+        <!-- View 1: Class Diagram -->
+        <div class="view-pane active" id="viewDiagram">
+          <div class="diagram-viewport" id="diagramViewport">
+            <div class="empty-state" id="emptyState">
+              <div class="empty-card">
+                <div class="empty-badge">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="3" y="3" width="7" height="7" rx="1"/>
+                    <rect x="14" y="3" width="7" height="7" rx="1"/>
+                    <rect x="14" y="14" width="7" height="7" rx="1"/>
+                    <path d="M10 6.5h4M17.5 10v4"/>
+                  </svg>
+                </div>
+                <h2>Prompt, Iterate &amp; Export Your LLD</h2>
+                <p>
+                  Enter a system requirement or paste Mermaid text on the left to visualize a validated UML class diagram, inspect RAG design patterns &amp; SOLID checks, and export finalized artifacts.
+                </p>
+              </div>
+            </div>
+            <div class="diagram-stage" id="diagramStage"></div>
+          </div>
+        </div>
+
+        <!-- View 2: Sequence Flow -->
+        <div class="view-pane hidden" id="viewSequence">
+          <div class="diagram-viewport" id="sequenceViewport">
+            <div class="empty-state" id="sequenceEmpty">
+              <div class="empty-card">
+                <h2>No Sequence Flow Yet</h2>
+                <p>Enable "Generate companion Sequence Flow" when creating or iterating on a design.</p>
+              </div>
+            </div>
+            <div class="diagram-stage" id="sequenceStage"></div>
+          </div>
+        </div>
+
+        <!-- View 3: Design Review & Patterns -->
+        <div class="view-pane hidden scrollable-pane" id="viewReview">
+          <div class="review-grid">
+            <div class="surface-card">
+              <div class="row-between">
+                <h3>Design Patterns (RAG)</h3>
+              </div>
+              <div id="patternsContainer" class="stack-list">
+                <p class="version-card-desc">Generate or analyze a design to inspect pattern recommendations.</p>
+              </div>
+            </div>
+
+            <div class="surface-card">
+              <div class="row-between">
+                <h3>SOLID &amp; Coupling Review</h3>
+                <button class="btn btn-sm hidden" id="autoFixSolidBtn" type="button">
+                  Auto-Fix SOLID Issues
+                </button>
+              </div>
+              <div id="solidContainer" class="stack-list">
+                <p class="version-card-desc">SOLID findings will appear here.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- View 4: Entities & Relationships -->
+        <div class="view-pane hidden scrollable-pane" id="viewEntities">
+          <div class="review-grid">
+            <div class="surface-card">
+              <h3>Extracted Entities</h3>
+              <div id="entitiesContainer" class="stack-list">
+                <p class="version-card-desc">No entities extracted yet.</p>
+              </div>
+            </div>
+            <div class="surface-card">
+              <h3>Relationships</h3>
+              <div id="relationshipsContainer" class="stack-list">
+                <p class="version-card-desc">No relationships mapped yet.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- View 5: Live Mermaid Editor -->
+        <div class="view-pane hidden editor-pane" id="viewEditor">
+          <div class="editor-toolbar">
+            <span id="editorValidationStatus" class="pill pill-neutral">Waiting for diagram</span>
+            <div class="editor-actions">
+              <button class="btn btn-sm" id="validateMermaidBtn" type="button">Validate Syntax</button>
+              <button class="btn btn-sm btn-primary" id="applyMermaidEditBtn" type="button">
+                Create Diagram from Text
+              </button>
+            </div>
+          </div>
+          <textarea id="mermaidEditorInput" class="mermaid-editor" spellcheck="false" placeholder="classDiagram&#10;    class Example {&#10;        +run() void&#10;    }"></textarea>
+          <div id="editorErrorsBox" class="editor-errors hidden"></div>
+        </div>
+      </section>
+
+      <!-- Bottom Status & Export Readiness Footer -->
+      <footer class="canvas-footer">
+        <div class="status-pill-bar">
+          <span class="pill pill-neutral" id="statusBadge">Ready</span>
+          <span class="pill pill-primary hidden" id="confidenceBadge">--</span>
+          <span class="pill pill-warning hidden" id="humanReviewBadge">Needs Review</span>
+          <span class="status-pill-text" id="summaryText">Create a design via AI Prompt or Mermaid Text to begin</span>
+        </div>
+
+        <div class="status-pill-bar">
+          <span class="pill pill-neutral" id="engineBadge">Engine: Local</span>
+          <span class="version-card-meta">Export: SVG · PNG · Mermaid · Spec · JSON</span>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <!-- EXPORT LLD ARTIFACTS MODAL -->
+  <dialog id="exportModal" class="export-modal" aria-labelledby="exportModalTitle">
+    <header class="modal-header">
+      <div>
+        <h2 id="exportModalTitle">Export LLD Artifacts</h2>
+        <p>Download vector/raster images, Mermaid syntax, Markdown spec, or structured JSON.</p>
+      </div>
+      <button class="icon-btn" id="closeExportBtn" type="button" aria-label="Close dialog">✕</button>
+    </header>
+
+    <div class="modal-body">
+      <div class="export-tabs" role="tablist">
+        <button class="export-tab active" data-export-tab="images" type="button">Images (SVG / PNG)</button>
+        <button class="export-tab" data-export-tab="syntax" type="button">Mermaid / Spec</button>
+        <button class="export-tab" data-export-tab="json" type="button">JSON Model</button>
+      </div>
+
+      <div id="exportPanelImages" class="export-grid">
+        <button class="export-option-card" id="downloadSvgBtn" type="button">
+          <div class="export-option-title">SVG Vector</div>
+          <div class="export-option-desc">Scalable vector for architecture docs</div>
+          <div class="export-option-file" id="svgFilenameLabel">design-v1.svg</div>
+        </button>
+        <button class="export-option-card" id="downloadPngBtn" type="button">
+          <div class="export-option-title">PNG (2x Retina)</div>
+          <div class="export-option-desc">High-DPI raster for slides &amp; PRs</div>
+          <div class="export-option-file" id="pngFilenameLabel">design-v1.png</div>
+        </button>
+      </div>
+
+      <div id="exportPanelSyntax" class="hidden">
+        <div class="export-grid" style="margin-bottom: 12px;">
+          <button class="export-option-card" id="downloadMmdBtn" type="button">
+            <div class="export-option-title">Mermaid Source (.mmd)</div>
+            <div class="export-option-desc">Raw validated classDiagram syntax</div>
+          </button>
+          <button class="export-option-card" id="downloadMdBtn" type="button">
+            <div class="export-option-title">Full LLD Spec (.md)</div>
+            <div class="export-option-desc">Entities, patterns, SOLID &amp; diagram</div>
+          </button>
+        </div>
+        <pre class="modal-pre" id="exportMermaidPreview"></pre>
+      </div>
+
+      <div id="exportPanelJson" class="hidden">
+        <div style="margin-bottom: 10px;">
+          <button class="btn btn-sm btn-primary" id="downloadJsonBtn" type="button">Download JSON Model (.json)</button>
+        </div>
+        <pre class="modal-pre" id="exportJsonPreview"></pre>
+      </div>
+    </div>
+
+    <footer class="modal-footer">
+      <button class="btn" id="cancelExportBtn" type="button">Close</button>
+      <button class="btn btn-primary" id="copyMermaidBtn" type="button">Copy Mermaid</button>
+    </footer>
+  </dialog>
+
+  <div class="toast hidden" id="toast"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DesignLens — Architecture, Flow &amp; Guide</title>
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Geist:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="/vendor/mermaid.min.js"></script>
+  <style>
+    .info-page {
+      min-height: 100vh;
+      background-color: var(--surface-low);
+      background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+      background-size: 20px 20px;
+      color: var(--on-surface);
+    }
+
+    .info-topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--surface-lowest);
+      border-bottom: 1px solid var(--outline-variant);
+      padding: 14px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .info-container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 28px 24px 56px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .hero-card {
+      background: var(--surface-lowest);
+      border: 1px solid var(--outline-variant);
+      border-radius: var(--radius-lg);
+      padding: 28px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .hero-card h1 {
+      margin: 8px 0 10px;
+      font-family: var(--font-display);
+      font-size: 28px;
+      line-height: 34px;
+      letter-spacing: -0.5px;
+    }
+
+    .hero-card p {
+      margin: 0;
+      color: var(--on-surface-variant);
+      font-size: 15px;
+      line-height: 22px;
+      max-width: 780px;
+    }
+
+    .toc-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .section-card {
+      background: var(--surface-lowest);
+      border: 1px solid var(--outline-variant);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .section-card h2 {
+      margin: 0 0 8px;
+      font-family: var(--font-display);
+      font-size: 20px;
+      color: var(--on-surface);
+    }
+
+    .section-lead {
+      margin: 0 0 18px;
+      color: var(--on-surface-variant);
+      font-size: 14px;
+    }
+
+    .diagram-box {
+      background: var(--surface-low);
+      border: 1px solid var(--outline-variant);
+      border-radius: var(--radius-md);
+      padding: 18px;
+      overflow-x: auto;
+      display: flex;
+      justify-content: center;
+    }
+
+    .cards-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+      margin-top: 16px;
+    }
+
+    .cards-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 16px;
+      margin-top: 16px;
+    }
+
+    .feature-card {
+      background: var(--surface-low);
+      border: 1px solid var(--outline-variant);
+      border-radius: var(--radius-md);
+      padding: 16px;
+    }
+
+    .feature-card h3 {
+      margin: 6px 0 6px;
+      font-family: var(--font-display);
+      font-size: 15px;
+      color: var(--on-surface);
+    }
+
+    .feature-card p, .feature-card li {
+      margin: 0;
+      font-size: 13px;
+      color: var(--on-surface-variant);
+      line-height: 1.5;
+    }
+
+    .feature-card ul {
+      margin: 8px 0 0;
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      font-size: 13px;
+    }
+
+    .data-table th, .data-table td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--outline-variant);
+      vertical-align: top;
+    }
+
+    .data-table th {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--on-surface-variant);
+      background: var(--surface-low);
+    }
+
+    a.btn {
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body class="info-page">
+  <header class="info-topbar">
+    <div class="brand-wrap">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="7" rx="1"/>
+          <rect x="14" y="3" width="7" height="7" rx="1"/>
+          <rect x="14" y="14" width="7" height="7" rx="1"/>
+          <path d="M10 6.5h4M17.5 10v4"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">DesignLens · Project &amp; Flow Guide</div>
+        <div class="brand-subtitle">Architecture, LangGraph Pipelines &amp; Capabilities</div>
+      </div>
+    </div>
+
+    <div class="rail-header-right" style="gap: 10px;">
+      <button class="icon-btn" id="themeToggleBtn" type="button" title="Toggle light/dark theme" aria-label="Toggle theme">
+        <svg id="themeIconSun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="hidden">
+          <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/>
+        </svg>
+        <svg id="themeIconMoon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+        </svg>
+      </button>
+      <a class="btn btn-primary btn-sm" href="/">← Back to Studio</a>
+    </div>
+  </header>
+
+  <main class="info-container">
+    <!-- Hero -->
+    <section class="hero-card">
+      <span class="pill pill-teal">AI Low-Level Design Visualizer</span>
+      <h1>How DesignLens Works</h1>
+      <p>
+        DesignLens combines <strong>LangGraph</strong> agent orchestration, <strong>Gemini AI</strong> (with deterministic local fallbacks), <strong>Python/Java AST parsing</strong>, and a <strong>local TF-IDF pattern RAG</strong> to generate validated UML diagrams, run SOLID reviews, support iterative versioning, and export finalized architecture artifacts.
+      </p>
+      <div class="toc-row">
+        <a class="chip-btn" href="#architecture">1. System Architecture</a>
+        <a class="chip-btn" href="#workflows">2. Three Entry Workflows</a>
+        <a class="chip-btn" href="#repair-loop">3. Validate &amp; Repair Loop</a>
+        <a class="chip-btn" href="#iterate-export">4. Iteration &amp; Export Sequence</a>
+        <a class="chip-btn" href="#decisions">5. Design Decisions &amp; API</a>
+      </div>
+    </section>
+
+    <!-- 1. System Architecture Diagram -->
+    <section class="section-card" id="architecture">
+      <h2>1. End-to-End System Architecture</h2>
+      <p class="section-lead">
+        Every input mode converges into a shared RAG, Mermaid generation, syntax validation/repair, and SOLID review pipeline before creating a versioned snapshot.
+      </p>
+      <div class="diagram-box" id="archDiagram"></div>
+    </section>
+
+    <!-- 2. Three Entry Workflows -->
+    <section class="section-card" id="workflows">
+      <h2>2. How Designs Are Created &amp; Analyzed</h2>
+      <p class="section-lead">
+        Choose the starting mode that fits your workflow—each produces a validated <code>classDiagram</code>, optional <code>sequenceDiagram</code>, pattern justifications, and SOLID findings.
+      </p>
+
+      <div class="cards-3">
+        <article class="feature-card">
+          <span class="pill pill-primary">POST /api/generate</span>
+          <h3>AI Prompt → LLD</h3>
+          <p>Turns a natural-language requirement into entities, OOP relationships, and GoF design patterns.</p>
+          <ul>
+            <li><strong>extract_entities_node:</strong> Uses Gemini JSON mode (or curated/heuristic fallback) constrained to the requirement.</li>
+            <li><strong>map_relationships_node:</strong> Infers inheritance, realization, composition, aggregation, and cardinalities.</li>
+            <li><strong>select_patterns_node:</strong> Retrieves top matching patterns from 11 markdown pattern docs in <code>data/patterns/</code>.</li>
+          </ul>
+        </article>
+
+        <article class="feature-card">
+          <span class="pill pill-teal">POST /api/from-text</span>
+          <h3>Mermaid Text → LLD</h3>
+          <p>Start directly from Mermaid <code>classDiagram</code> syntax and bring it into the review &amp; iteration studio.</p>
+          <ul>
+            <li><strong>parse_mermaid_to_model:</strong> Extracts entities, stereotypes, fields, methods, and relationships from text.</li>
+            <li><strong>Pattern &amp; SOLID Audit:</strong> Runs structural SOLID checks and pattern matching on your hand-written diagram.</li>
+            <li><strong>Live Editor:</strong> Validate syntax anytime via <code>POST /api/validate</code>.</li>
+          </ul>
+        </article>
+
+        <article class="feature-card">
+          <span class="pill pill-neutral">POST /api/analyze</span>
+          <h3>Code (AST) → LLD</h3>
+          <p>Extracts real classes and relationships from source code instead of letting an LLM guess.</p>
+          <ul>
+            <li><strong>Python Parser:</strong> Uses stdlib <code>ast</code> to extract classes, <code>ABC</code>/<code>Protocol</code> interfaces, enums, and instantiations.</li>
+            <li><strong>Java Parser:</strong> Uses <code>javalang</code> to inspect classes, interfaces, generics, constructors, and field modifiers.</li>
+            <li><strong>Smell Detection:</strong> Flags SRP god classes, OCP type-branching, DIP concrete dependencies, and fat ISP interfaces.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <!-- 3. Validate, Repair & Confidence Gate -->
+    <section class="section-card" id="repair-loop">
+      <h2>3. Validate-and-Repair Loop &amp; Confidence Gate</h2>
+      <p class="section-lead">
+        Diagrams are checked before display. Malformed Mermaid syntax triggers automatic repair up to <code>MAX_REPAIR_ATTEMPTS</code> (default 3), and low-confidence designs are flagged for human review.
+      </p>
+      <div class="cards-2">
+        <div class="diagram-box" id="repairDiagram"></div>
+        <div class="feature-card">
+          <span class="pill pill-warning">Quality &amp; Safety Gates</span>
+          <h3>What Gets Checked</h3>
+          <ul>
+            <li><strong>Syntax Validator (<code>validate.py</code>):</strong> Enforces <code>classDiagram</code> header, balanced <code>{ }</code> blocks, valid arrow syntax, balanced method parentheses, and Mermaid-safe generics (<code>List~T~</code> instead of <code>List&lt;T&gt;</code>).</li>
+            <li><strong>Auto-Repair (<code>repair.py</code>):</strong> Strips stray markdown fences, rewrites <code>&lt;T&gt;</code> generics, closes unclosed braces, and uses Gemini repair on pass 1 if enabled.</li>
+            <li><strong>SOLID &amp; Coupling Review (<code>review.py</code>):</strong> Checks <code>SRP</code>, <code>OCP</code>, <code>ISP</code>, <code>DIP</code>, and high fan-out / orphan classes.</li>
+            <li><strong>Confidence Gate:</strong> Scores design completeness (`0.10`–`0.99`); anything below <code>0.72</code> sets <code>needs_human_review = true</code> with explicit reasons.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Iteration, Finalisation & Export -->
+    <section class="section-card" id="iterate-export">
+      <h2>4. Iterative Refinement, Finalisation &amp; Export</h2>
+      <p class="section-lead">
+        Every refinement appends an immutable version snapshot (<code>v1</code>, <code>v2</code>, …) in <code>SessionStore</code>. You can inspect any previous version, mark a design as <strong>Finalized</strong>, and export across 5 formats.
+      </p>
+      <div class="diagram-box" id="sequenceDiagramBox"></div>
+    </section>
+
+    <!-- 5. Design Decisions & API -->
+    <section class="section-card" id="decisions">
+      <h2>5. Key Engineering Decisions &amp; API Surface</h2>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Component</th>
+            <th>Design Choice</th>
+            <th>Why</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="mono-code">app/parsers/</td>
+            <td>AST extraction (<code>ast</code> &amp; <code>javalang</code>)</td>
+            <td>Prevents hallucinated classes or relationships when analyzing existing Python/Java code.</td>
+          </tr>
+          <tr>
+            <td class="mono-code">app/rag.py</td>
+            <td>Local TF-IDF + keyword hybrid RAG</td>
+            <td>Retrieves design patterns from <code>data/patterns/*.md</code> with zero external database dependency.</td>
+          </tr>
+          <tr>
+            <td class="mono-code">app/llm.py</td>
+            <td>Gemini client + 25s timeout + local fallback</td>
+            <td>Keeps the UI responsive and resilient even during transient Gemini API spikes or offline usage.</td>
+          </tr>
+          <tr>
+            <td class="mono-code">app/nodes/iterate.py</td>
+            <td>Prompt + SOLID auto-fix + Mermaid text sync</td>
+            <td>Supports both conversational refinements (<em>Add X</em>, <em>Rename A to B</em>, <em>Apply SOLID fixes</em>) and direct diagram edits.</td>
+          </tr>
+          <tr>
+            <td class="mono-code">app/api.py &amp; web/</td>
+            <td>SVG, 2x PNG, <code>.mmd</code>, <code>.md</code>, <code>.json</code> export</td>
+            <td>Produces clean vector/raster visuals alongside structured specs and machine-readable models.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+
+  <script>
+    const ARCH_DIAGRAM = `flowchart LR
+    subgraph Inputs["Input Modes"]
+        A1["AI Prompt"]
+        A2["Mermaid Text"]
+        A3["Python / Java AST"]
+        A4["Iterate Instruction"]
+    end
+    subgraph Pipeline["LangGraph Workflow"]
+        E["Extract Entities"]
+        M["Map Relationships"]
+        AST["AST Parser"]
+        IT["Iterate / Sync Model"]
+        P["RAG Pattern Selector"]
+        G["Mermaid Generator"]
+        V["Syntax Validator"]
+        R["Repair Node"]
+        REV["SOLID Review + Confidence Gate"]
+    end
+    subgraph Store["Session & Export"]
+        SS["Version History v1..vN"]
+        EX["SVG / PNG / .mmd / .md / .json"]
+    end
+    A1 --> E --> M --> P
+    A2 --> IT --> P
+    A3 --> AST --> P
+    A4 --> IT --> P
+    P --> G --> V
+    V -->|invalid| R --> V
+    V -->|valid| REV --> SS --> EX`;
+
+    const REPAIR_DIAGRAM = `stateDiagram-v2
+    [*] --> GenerateMermaid
+    GenerateMermaid --> ValidateSyntax
+    ValidateSyntax --> ReviewDesign: valid == true
+    ValidateSyntax --> RepairMermaid: invalid and repairs < 3
+    ValidateSyntax --> ReviewDesign: repairs >= 3
+    RepairMermaid --> ValidateSyntax: repairs += 1
+    ReviewDesign --> [*]: Apply Confidence Gate`;
+
+    const SEQ_DIAGRAM = `sequenceDiagram
+    actor User
+    participant Studio as Web Studio
+    participant API as FastAPI
+    participant Graph as LangGraph
+    participant Store as SessionStore
+
+    User->>Studio: Submit Prompt, Mermaid Text, or Code
+    Studio->>API: POST /api/generate | /api/from-text | /api/analyze
+    API->>Graph: Execute pipeline
+    Graph-->>API: Entities, Mermaid, Patterns, SOLID, Score
+    API->>Store: Save v1 (Draft)
+    API-->>Studio: Render Diagram & Review
+
+    User->>Studio: Iterate ("Add CircuitBreaker" or Auto-Fix SOLID)
+    Studio->>API: POST /api/iterate
+    API->>Graph: Execute iterate_graph
+    API->>Store: Append v2 (Draft)
+    API-->>Studio: Update Canvas & History
+
+    User->>Studio: Finalize & Export LLD
+    Studio->>API: POST /api/finalize & GET /api/export/{id}
+    API-->>Studio: SVG / PNG / .mmd / .md / .json`;
+
+    let isDark = false;
+
+    function configureMermaid(dark) {
+      mermaid.initialize({
+        startOnLoad: false,
+        theme: dark ? "dark" : "base",
+        themeVariables: dark
+          ? {
+              primaryColor: "#1E1F26",
+              primaryTextColor: "#E3E1EB",
+              primaryBorderColor: "#B8C4FF",
+              lineColor: "#8E909F",
+              secondaryColor: "#29A195",
+              tertiaryColor: "#1A1B22",
+            }
+          : {
+              primaryColor: "#FFFFFF",
+              primaryTextColor: "#1A1B22",
+              primaryBorderColor: "#00288E",
+              lineColor: "#444653",
+              secondaryColor: "#86F2E4",
+              tertiaryColor: "#F4F2FC",
+              fontFamily: '"Geist", "Inter", sans-serif',
+            },
+        securityLevel: "strict",
+        flowchart: { htmlLabels: false },
+      });
+    }
+
+    async function renderAll() {
+      configureMermaid(isDark);
+      const targets = [
+        ["archDiagram", ARCH_DIAGRAM, "info_arch"],
+        ["repairDiagram", REPAIR_DIAGRAM, "info_repair"],
+        ["sequenceDiagramBox", SEQ_DIAGRAM, "info_seq"],
+      ];
+      for (const [elId, src, key] of targets) {
+        const container = document.getElementById(elId);
+        try {
+          const { svg } = await mermaid.render(`${key}_${Date.now()}`, src);
+          container.innerHTML = svg;
+        } catch (err) {
+          container.innerHTML = `<pre class="editor-errors">${err.message}</pre>`;
+        }
+      }
+    }
+
+    document.getElementById("themeToggleBtn").addEventListener("click", () => {
+      isDark = !isDark;
+      document.documentElement.classList.toggle("dark", isDark);
+      document.getElementById("themeIconSun").classList.toggle("hidden", !isDark);
+      document.getElementById("themeIconMoon").classList.toggle("hidden", isDark);
+      renderAll();
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>
