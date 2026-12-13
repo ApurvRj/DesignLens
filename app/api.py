@@ -348,6 +348,11 @@ def export_design(
     )
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon() -> FileResponse:
+    return FileResponse(WEB_DIR / "favicon.svg", media_type="image/svg+xml")
+
+
 @app.get("/info")
 def info_page() -> FileResponse:
     return FileResponse(WEB_DIR / "info.html")

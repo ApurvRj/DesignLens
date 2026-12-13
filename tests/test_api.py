@@ -75,7 +75,7 @@ def test_web_ui_static_assets_served():
     from api.index import app as vercel_app
 
     assert vercel_app is app
-    for path in ("/", "/info", "/info.html", "/styles.css", "/app.js", "/vendor/mermaid.min.js"):
+    for path in ("/", "/info", "/info.html", "/favicon.svg", "/favicon.ico", "/styles.css", "/app.js", "/vendor/mermaid.min.js"):
         res = client.get(path)
         assert res.status_code == 200
 
