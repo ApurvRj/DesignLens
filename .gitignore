@@ -10,3 +10,4 @@ data/patterns_index.json
 *.egg-info/
 dist/
 build/
+public/

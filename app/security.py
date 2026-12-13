@@ -6,9 +6,9 @@ import time
 from collections import deque
 from typing import Callable
 
-from fastapi import HTTPException, Request, Response
-from starlette.middleware.base import BaseHTTPMiddleware
+from fastapi import HTTPException, Request
 from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import settings
 
@@ -79,7 +79,7 @@ rate_limiter = SlidingWindowRateLimiter()
 
 
 def get_client_ip(request: Request) -> str:
-    """Extract client IP without trusting spoofable headers unless local."""
+    """Extract client IP safely."""
     if request.client and request.client.host:
         return request.client.host
     return "unknown"
@@ -113,58 +113,112 @@ def enforce_rate_limit(tier: str, limit_getter: Callable[[], int]) -> Callable[[
     return _dependency
 
 
-class RequestSizeLimitMiddleware(BaseHTTPMiddleware):
-    """Reject oversized HTTP request bodies before JSON/Pydantic parsing."""
+class RequestSizeLimitMiddleware:
+    """Pure ASGI middleware rejecting oversized HTTP request bodies before parsing."""
 
-    async def dispatch(self, request: Request, call_next) -> Response:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
         max_bytes = settings.max_request_bytes
-        content_len = request.headers.get("content-length")
-        if content_len:
+        headers = {k.lower(): v for k, v in scope.get("headers", [])}
+        raw_cl = headers.get(b"content-length")
+        if raw_cl is not None:
             try:
-                if int(content_len) > max_bytes:
-                    return JSONResponse(
+                if int(raw_cl) > max_bytes:
+                    resp = JSONResponse(
                         status_code=413,
                         content={"detail": f"Request body exceeds limit of {max_bytes} bytes."},
                     )
+                    await resp(scope, receive, send)
+                    return
             except ValueError:
-                return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header."})
+                resp = JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header."})
+                await resp(scope, receive, send)
+                return
 
-        body = await request.body()
-        if len(body) > max_bytes:
-            return JSONResponse(
-                status_code=413,
-                content={"detail": f"Request body exceeds limit of {max_bytes} bytes."},
-            )
-        return await call_next(request)
+        total_bytes = 0
+
+        async def bounded_receive() -> Message:
+            nonlocal total_bytes
+            message = await receive()
+            if message["type"] == "http.request":
+                total_bytes += len(message.get("body", b""))
+                if total_bytes > max_bytes:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"Request body exceeds limit of {max_bytes} bytes.",
+                    )
+            return message
+
+        try:
+            await self.app(scope, bounded_receive, send)
+        except HTTPException as exc:
+            if exc.status_code == 413:
+                resp = JSONResponse(status_code=413, content={"detail": exc.detail})
+                await resp(scope, receive, send)
+                return
+            raise
 
 
-class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    """Attach baseline HTTP security headers and rate-limit metadata to every response."""
+class SecurityHeadersMiddleware:
+    """Pure ASGI middleware attaching HTTP security headers and rate-limit metadata."""
 
-    async def dispatch(self, request: Request, call_next) -> Response:
-        response = await call_next(request)
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-        response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
-        response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
-        response.headers.setdefault(
-            "Content-Security-Policy",
-            "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline'; "
-            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-            "font-src 'self' https://fonts.gstatic.com data:; "
-            "img-src 'self' data: blob:; "
-            "connect-src 'self'; "
-            "object-src 'none'; "
-            "base-uri 'self'; "
-            "frame-ancestors 'none';",
-        )
-        if request.url.path.startswith("/api/"):
-            response.headers.setdefault("Cache-Control", "no-store")
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
 
-        rl_headers = getattr(request.state, "rate_limit_headers", None)
-        if isinstance(rl_headers, dict):
-            for k, v in rl_headers.items():
-                response.headers[k] = v
-        return response
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        path = scope.get("path", "")
+
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                raw_headers: list[tuple[bytes, bytes]] = list(message.get("headers", []))
+                existing = {k.lower() for k, _ in raw_headers}
+
+                def set_default(name: bytes, value: bytes) -> None:
+                    if name.lower() not in existing:
+                        raw_headers.append((name, value))
+                        existing.add(name.lower())
+
+                set_default(b"x-content-type-options", b"nosniff")
+                set_default(b"x-frame-options", b"DENY")
+                set_default(b"referrer-policy", b"strict-origin-when-cross-origin")
+                set_default(b"permissions-policy", b"geolocation=(), microphone=(), camera=()")
+                set_default(b"cross-origin-opener-policy", b"same-origin")
+                set_default(
+                    b"content-security-policy",
+                    b"default-src 'self'; "
+                    b"script-src 'self' 'unsafe-inline'; "
+                    b"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+                    b"font-src 'self' https://fonts.gstatic.com data:; "
+                    b"img-src 'self' data: blob:; "
+                    b"connect-src 'self'; "
+                    b"object-src 'none'; "
+                    b"base-uri 'self'; "
+                    b"frame-ancestors 'none';",
+                )
+                if path.startswith("/api/"):
+                    set_default(b"cache-control", b"no-store")
+
+                state_dict = scope.get("state")
+                rl_headers = (
+                    state_dict.get("rate_limit_headers")
+                    if isinstance(state_dict, dict)
+                    else getattr(state_dict, "rate_limit_headers", None)
+                )
+                if isinstance(rl_headers, dict):
+                    for k, v in rl_headers.items():
+                        raw_headers.append((k.lower().encode("latin-1"), v.encode("latin-1")))
+
+                message["headers"] = raw_headers
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)

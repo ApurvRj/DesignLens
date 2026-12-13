@@ -7,10 +7,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-import numpy as np
-
-from app.config import settings
-
 ROOT_DIR = Path(__file__).resolve().parent.parent
 PATTERNS_DIR = ROOT_DIR / "data" / "patterns"
 LOCAL_INDEX_PATH = ROOT_DIR / "data" / "patterns_index.json"
@@ -94,19 +90,17 @@ def parse_pattern_markdown(path: Path) -> PatternDocument:
 def load_pattern_documents(patterns_dir: Path = PATTERNS_DIR) -> list[PatternDocument]:
     if not patterns_dir.exists():
         return []
-    docs = [parse_pattern_markdown(p) for p in sorted(patterns_dir.glob("*.md"))]
-    return docs
+    return [parse_pattern_markdown(p) for p in sorted(patterns_dir.glob("*.md"))]
 
 
 class PatternKnowledgeBase:
-    """Local TF-IDF + keyword hybrid RAG over design pattern markdown documents."""
+    """Pure-Python TF-IDF + keyword hybrid RAG over design pattern markdown documents."""
 
     def __init__(self, patterns_dir: Path = PATTERNS_DIR) -> None:
         self.patterns_dir = patterns_dir
         self.docs: list[PatternDocument] = load_pattern_documents(patterns_dir)
-        self.vocab: dict[str, int] = {}
-        self.idf: np.ndarray = np.array([])
-        self.doc_matrix: np.ndarray = np.array([])
+        self.idf: dict[str, float] = {}
+        self.doc_vectors: list[dict[str, float]] = []
         self._build_local_index()
 
     def _build_local_index(self) -> None:
@@ -125,35 +119,32 @@ class PatternKnowledgeBase:
             for tok in set(tokens):
                 df[tok] = df.get(tok, 0) + 1
 
-        vocab_terms = sorted(df.keys())
-        self.vocab = {term: idx for idx, term in enumerate(vocab_terms)}
         n_docs = len(self.docs)
-        self.idf = np.array(
-            [math.log((n_docs + 1) / (df[t] + 1)) + 1.0 for t in vocab_terms],
-            dtype=np.float32,
-        )
+        self.idf = {
+            term: math.log((n_docs + 1) / (freq + 1)) + 1.0
+            for term, freq in df.items()
+        }
 
-        matrix = np.zeros((n_docs, len(vocab_terms)), dtype=np.float32)
-        for row_idx, tokens in enumerate(doc_tokens):
-            if not tokens:
-                continue
+        vectors: list[dict[str, float]] = []
+        for tokens in doc_tokens:
             counts: dict[str, int] = {}
             for tok in tokens:
                 counts[tok] = counts.get(tok, 0) + 1
-            for tok, cnt in counts.items():
-                col = self.vocab[tok]
-                matrix[row_idx, col] = (1.0 + math.log(cnt)) * self.idf[col]
-            norm = np.linalg.norm(matrix[row_idx])
+            vec = {
+                tok: (1.0 + math.log(cnt)) * self.idf[tok]
+                for tok, cnt in counts.items()
+            }
+            norm = math.sqrt(sum(v * v for v in vec.values()))
             if norm > 0:
-                matrix[row_idx] /= norm
-
-        self.doc_matrix = matrix
+                vec = {tok: val / norm for tok, val in vec.items()}
+            vectors.append(vec)
+        self.doc_vectors = vectors
 
     def save_local_index(self, index_path: Path = LOCAL_INDEX_PATH) -> Path:
         payload = {
             "count": len(self.docs),
             "patterns": [d.to_dict() for d in self.docs],
-            "vocab_size": len(self.vocab),
+            "vocab_size": len(self.idf),
         }
         index_path.parent.mkdir(parents=True, exist_ok=True)
         index_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -168,21 +159,26 @@ class PatternKnowledgeBase:
     def _retrieve_local(self, query: str, top_k: int) -> list[tuple[PatternDocument, float]]:
         query_lower = query.lower()
         q_tokens = _tokenize(query)
-        q_vec = np.zeros(len(self.vocab), dtype=np.float32)
         counts: dict[str, int] = {}
         for tok in q_tokens:
-            if tok in self.vocab:
+            if tok in self.idf:
                 counts[tok] = counts.get(tok, 0) + 1
-        for tok, cnt in counts.items():
-            col = self.vocab[tok]
-            q_vec[col] = (1.0 + math.log(cnt)) * self.idf[col]
-        q_norm = np.linalg.norm(q_vec)
+        q_vec = {
+            tok: (1.0 + math.log(cnt)) * self.idf[tok]
+            for tok, cnt in counts.items()
+        }
+        q_norm = math.sqrt(sum(v * v for v in q_vec.values()))
         if q_norm > 0:
-            q_vec /= q_norm
+            q_vec = {tok: val / q_norm for tok, val in q_vec.items()}
 
         scores: list[tuple[PatternDocument, float]] = []
         for idx, doc in enumerate(self.docs):
-            cos_sim = float(np.dot(self.doc_matrix[idx], q_vec)) if q_norm > 0 else 0.0
+            d_vec = self.doc_vectors[idx]
+            cos_sim = (
+                sum(q_val * d_vec.get(tok, 0.0) for tok, q_val in q_vec.items())
+                if q_norm > 0
+                else 0.0
+            )
             kw_hits = sum(
                 1 for kw in doc.keywords if re.search(rf"\b{re.escape(kw)}\b", query_lower)
             )
