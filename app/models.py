@@ -123,12 +123,31 @@ class AnalyzeRequest(BaseModel):
     include_sequence: bool = False
 
 
+class SessionSnapshot(BaseModel):
+    title: str = Field(default="Low-Level Design", max_length=120)
+    mode: Literal["generate", "analyze"] = "generate"
+    requirement_or_source: str = Field(default="", max_length=50000)
+    language: Optional[str] = Field(default=None, max_length=20)
+    version: int = Field(default=1, ge=1, le=100)
+    entities: list[EntitySpec] = Field(default_factory=list)
+    relationships: list[RelationshipSpec] = Field(default_factory=list)
+    patterns: list[DesignPatternMatch] = Field(default_factory=list)
+    solid_findings: list[SolidFinding] = Field(default_factory=list)
+    mermaid: str = Field(default="", max_length=30000)
+    sequence_mermaid: str = Field(default="", max_length=30000)
+    confidence: float = 0.8
+    needs_human_review: bool = False
+    diagram_valid: bool = True
+    summary: str = Field(default="", max_length=1000)
+
+
 class IterateRequest(BaseModel):
     session_id: str = Field(..., pattern=SESSION_ID_REGEX)
     instruction: str = Field(..., min_length=2, max_length=2000)
     mermaid_override: Optional[str] = Field(default=None, max_length=30000)
     apply_solid_fixes: bool = False
     include_sequence: bool = True
+    fallback_snapshot: Optional[SessionSnapshot] = None
 
 
 class ValidateRequest(BaseModel):
@@ -139,6 +158,7 @@ class FinalizeRequest(BaseModel):
     session_id: str = Field(..., pattern=SESSION_ID_REGEX)
     finalized: bool = True
     notes: str = Field(default="", max_length=1000)
+    fallback_snapshot: Optional[SessionSnapshot] = None
 
 
 class DesignResponse(BaseModel):

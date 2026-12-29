@@ -545,6 +545,27 @@ el.analyzeBtn.addEventListener("click", async () => {
   }
 });
 
+function buildFallbackSnapshot(d) {
+  if (!d) return null;
+  return {
+    title: d.title || "Low-Level Design",
+    mode: d.mode || "generate",
+    requirement_or_source: d.requirement_or_source || "",
+    language: d.language || null,
+    version: d.version || 1,
+    entities: d.entities || [],
+    relationships: d.relationships || [],
+    patterns: d.patterns || [],
+    solid_findings: d.solid_findings || [],
+    mermaid: d.mermaid || "",
+    sequence_mermaid: d.sequence_mermaid || "",
+    confidence: d.confidence ?? 0.8,
+    needs_human_review: Boolean(d.needs_human_review),
+    diagram_valid: Boolean(d.diagram_valid),
+    summary: d.summary || "",
+  };
+}
+
 // Iterate
 async function runIteration(instruction, applySolidFixes = false, mermaidOverride = null) {
   if (!state.currentDesign) return;
@@ -559,6 +580,7 @@ async function runIteration(instruction, applySolidFixes = false, mermaidOverrid
         apply_solid_fixes: applySolidFixes,
         mermaid_override: mermaidOverride,
         include_sequence: el.includeSequenceGen.checked,
+        fallback_snapshot: buildFallbackSnapshot(state.currentDesign),
       }),
     });
     await renderDesign(data);
@@ -641,6 +663,7 @@ el.finalizeBtn.addEventListener("click", async () => {
       body: JSON.stringify({
         session_id: state.currentDesign.session_id,
         finalized: nextFinalized,
+        fallback_snapshot: buildFallbackSnapshot(state.currentDesign),
       }),
     });
     await renderDesign(data);
@@ -735,9 +758,58 @@ el.downloadPngBtn.addEventListener("click", () => {
   img.src = svgDataUrl;
 });
 
-function downloadApiFormat(fmt) {
+function buildLocalMarkdownExport(d) {
+  const lines = [
+    `# ${d.title} (v${d.version})`,
+    "",
+    `- **Mode:** \`${d.mode}\``,
+    `- **Status:** \`${d.status}\``,
+    `- **Confidence:** \`${Number(d.confidence || 0).toFixed(2)}\``,
+    "",
+    "## Summary",
+    d.summary || "N/A",
+    "",
+    "## Class Diagram",
+    "```mermaid",
+    d.mermaid || "",
+    "```",
+    "",
+  ];
+  if (d.sequence_mermaid) {
+    lines.push("## Sequence Diagram", "```mermaid", d.sequence_mermaid, "```", "");
+  }
+  lines.push("## Design Patterns");
+  (d.patterns || []).forEach((p) => lines.push(`- **${p.name}**: ${p.reason}`));
+  lines.push("", "## SOLID Review");
+  (d.solid_findings || []).forEach((s) =>
+    lines.push(`- **[${String(s.severity).toUpperCase()}] ${s.principle}** (\`${s.target}\`): ${s.issue} — *Fix:* ${s.fix}`)
+  );
+  return lines.join("\n");
+}
+
+async function downloadApiFormat(fmt) {
   if (!state.currentDesign) return;
-  window.location.href = `/api/export/${state.currentDesign.session_id}?format=${fmt}&version=${state.currentDesign.version}`;
+  const d = state.currentDesign;
+  const url = `/api/export/${d.session_id}?format=${fmt}&version=${d.version}`;
+  try {
+    const res = await fetch(url);
+    if (res.ok) {
+      const blob = await res.blob();
+      triggerDownloadBlob(blob, `${getFileBase()}.${fmt}`);
+      showToast(`Downloaded ${getFileBase()}.${fmt}`);
+      return;
+    }
+  } catch (_) {}
+
+  // Stateless serverless fallback if instance rotated
+  if (fmt === "mmd") {
+    triggerDownloadBlob(new Blob([d.mermaid || ""], { type: "text/plain;charset=utf-8" }), `${getFileBase()}.mmd`);
+  } else if (fmt === "json") {
+    triggerDownloadBlob(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" }), `${getFileBase()}.json`);
+  } else {
+    triggerDownloadBlob(new Blob([buildLocalMarkdownExport(d)], { type: "text/markdown;charset=utf-8" }), `${getFileBase()}.md`);
+  }
+  showToast(`Downloaded ${getFileBase()}.${fmt}`);
 }
 
 el.downloadMmdBtn.addEventListener("click", () => downloadApiFormat("mmd"));

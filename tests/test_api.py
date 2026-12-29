@@ -74,7 +74,7 @@ def test_validate_endpoint_and_analyze_error_handling():
 def test_web_ui_static_assets_served():
     from api.index import app as vercel_app
 
-    assert vercel_app is app
+    assert vercel_app.asgi_app is app
     for path in ("/", "/info", "/info.html", "/favicon.svg", "/favicon.ico", "/styles.css", "/app.js", "/vendor/mermaid.min.js"):
         res = client.get(path)
         assert res.status_code == 200
@@ -113,5 +113,57 @@ def test_create_from_text_and_iterate_rename_connect():
         r["source"] == "CheckoutService" and r["target"] == "ShoppingCart"
         for r in iter_data["relationships"]
     )
+
+
+def test_vercel_rewrite_wrapper_restores_post_and_export_paths():
+    from api.index import app as vercel_app
+
+    vercel_client = TestClient(vercel_app)
+    gen = vercel_client.post(
+        "/api/index?__vpath=/api/generate",
+        json={"requirement": "Design a parking lot with floors and spots."},
+    )
+    assert gen.status_code == 200
+    sid = gen.json()["session_id"]
+
+    exp = vercel_client.get(f"/api/index?__vpath=/api/export/{sid}&format=mmd")
+    assert exp.status_code == 200
+    assert "classDiagram" in exp.text
+
+
+def test_stateless_serverless_iterate_fallback_snapshot():
+    gen = client.post(
+        "/api/generate",
+        json={"requirement": "Design a vending machine with inventory shelves."},
+    )
+    assert gen.status_code == 200
+    snap = gen.json()
+
+    # Simulate hitting a fresh worker that does not have session_id in RAM
+    iter_res = client.post(
+        "/api/iterate",
+        json={
+            "session_id": "freshworker12345",
+            "instruction": "Add class MaintenancePanel",
+            "fallback_snapshot": {
+                "title": snap["title"],
+                "mode": snap["mode"],
+                "requirement_or_source": snap["requirement_or_source"],
+                "version": snap["version"],
+                "entities": snap["entities"],
+                "relationships": snap["relationships"],
+                "patterns": snap["patterns"],
+                "solid_findings": snap["solid_findings"],
+                "mermaid": snap["mermaid"],
+                "sequence_mermaid": snap["sequence_mermaid"],
+                "confidence": snap["confidence"],
+                "needs_human_review": snap["needs_human_review"],
+                "diagram_valid": snap["diagram_valid"],
+                "summary": snap["summary"],
+            },
+        },
+    )
+    assert iter_res.status_code == 200
+    assert any(e["name"] == "MaintenancePanel" for e in iter_res.json()["entities"])
 
 

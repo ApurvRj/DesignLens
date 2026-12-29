@@ -10,7 +10,7 @@ from typing import Literal, Optional
 MAX_SESSIONS = 500
 MAX_VERSIONS_PER_SESSION = 50
 
-from app.models import DesignResponse, DesignVersion, VersionSummary
+from app.models import DesignResponse, DesignVersion, SessionSnapshot, VersionSummary
 
 
 @dataclass
@@ -162,6 +162,46 @@ class SessionStore:
     def get(self, session_id: str) -> Optional[DesignSession]:
         with self._lock:
             return self._sessions.get(session_id)
+
+    def restore_from_snapshot(
+        self, session_id: str, snapshot: SessionSnapshot
+    ) -> DesignSession:
+        """Restore a session in a stateless serverless worker from a client snapshot."""
+        with self._lock:
+            existing = self._sessions.get(session_id)
+            if existing is not None:
+                return existing
+            now = datetime.now(timezone.utc).isoformat()
+            ver = DesignVersion(
+                version=snapshot.version,
+                instruction="Restored session snapshot",
+                timestamp=now,
+                mermaid=snapshot.mermaid,
+                sequence_mermaid=snapshot.sequence_mermaid,
+                entities=snapshot.entities,
+                relationships=snapshot.relationships,
+                patterns=snapshot.patterns,
+                solid_findings=snapshot.solid_findings,
+                confidence=snapshot.confidence,
+                needs_human_review=snapshot.needs_human_review,
+                diagram_valid=snapshot.diagram_valid,
+                repairs_needed=0,
+                summary=snapshot.summary,
+            )
+            sess = DesignSession(
+                session_id=session_id,
+                title=snapshot.title,
+                mode=snapshot.mode,
+                requirement_or_source=snapshot.requirement_or_source,
+                language=snapshot.language,
+                status="draft",
+                versions=[ver],
+            )
+            self._sessions[session_id] = sess
+            self._sessions.move_to_end(session_id)
+            while len(self._sessions) > MAX_SESSIONS:
+                self._sessions.popitem(last=False)
+            return sess
 
     def set_finalized(self, session_id: str, finalized: bool = True) -> DesignSession:
         with self._lock:

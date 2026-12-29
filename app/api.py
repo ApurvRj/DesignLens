@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -243,6 +244,8 @@ def analyze_code(req: AnalyzeRequest) -> DesignResponse:
 @app.post("/api/iterate", response_model=DesignResponse, dependencies=[Depends(_limit_llm)])
 def iterate_design(req: IterateRequest) -> DesignResponse:
     sess = session_store.get(req.session_id)
+    if sess is None and req.fallback_snapshot is not None:
+        sess = session_store.restore_from_snapshot(req.session_id, req.fallback_snapshot)
     if sess is None:
         raise HTTPException(status_code=404, detail=f"Session '{req.session_id}' not found.")
 
@@ -289,6 +292,9 @@ def validate_mermaid(req: ValidateRequest) -> ValidationResult:
 
 @app.post("/api/finalize", response_model=DesignResponse, dependencies=[Depends(_limit_api)])
 def finalize_design(req: FinalizeRequest) -> DesignResponse:
+    sess = session_store.get(req.session_id)
+    if sess is None and req.fallback_snapshot is not None:
+        session_store.restore_from_snapshot(req.session_id, req.fallback_snapshot)
     try:
         sess = session_store.set_finalized(req.session_id, finalized=req.finalized)
     except KeyError as exc:
@@ -358,5 +364,5 @@ def info_page() -> FileResponse:
     return FileResponse(WEB_DIR / "info.html")
 
 
-if WEB_DIR.exists():
+if WEB_DIR.exists() and not os.getenv("VERCEL"):
     app.mount("/", StaticFiles(directory=str(WEB_DIR), html=True), name="web")
