@@ -79,10 +79,11 @@ def test_web_ui_static_assets_served():
         res = client.get(path)
         assert res.status_code == 200
 
-    gzip_res = client.get("/vendor/mermaid.min.js", headers={"Accept-Encoding": "gzip"})
-    assert gzip_res.status_code == 200
-    assert gzip_res.headers.get("content-encoding") == "gzip"
-    assert int(gzip_res.headers["content-length"]) < 4_500_000
+    with client.stream("GET", "/vendor/mermaid.min.js", headers={"Accept-Encoding": "gzip"}) as gzip_res:
+        assert gzip_res.status_code == 200
+        assert gzip_res.headers.get("content-encoding") == "gzip"
+        raw_bytes = b"".join(gzip_res.iter_raw())
+        assert len(raw_bytes) < 4_500_000
 
 
 def test_create_from_text_and_iterate_rename_connect():
