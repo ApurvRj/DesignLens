@@ -5,23 +5,9 @@
   "outputDirectory": "public",
   "functions": {
     "api/index.py": {
-      "includeFiles": "data/**"
+      "includeFiles": "{data/**,web/index.html,web/info.html,web/favicon.svg}"
     }
   },
-  "rewrites": [
-    {
-      "source": "/api/(.*)",
-      "destination": "/api/index?__vpath=/api/$1"
-    },
-    {
-      "source": "/info",
-      "destination": "/info.html"
-    },
-    {
-      "source": "/favicon.ico",
-      "destination": "/favicon.svg"
-    }
-  ],
   "headers": [
     {
       "source": "/(.*)",

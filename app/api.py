@@ -354,6 +354,14 @@ def export_design(
     )
 
 
+@app.get("/", include_in_schema=False)
+def root_page() -> FileResponse:
+    index_path = WEB_DIR / "index.html"
+    if not index_path.exists():
+        raise HTTPException(status_code=404, detail="Frontend index not found.")
+    return FileResponse(index_path, media_type="text/html")
+
+
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon() -> FileResponse:
     return FileResponse(WEB_DIR / "favicon.svg", media_type="image/svg+xml")

@@ -74,7 +74,7 @@ def test_validate_endpoint_and_analyze_error_handling():
 def test_web_ui_static_assets_served():
     from api.index import app as vercel_app
 
-    assert vercel_app.asgi_app is app
+    assert vercel_app is app
     for path in ("/", "/info", "/info.html", "/favicon.svg", "/favicon.ico", "/styles.css", "/app.js", "/vendor/mermaid.min.js"):
         res = client.get(path)
         assert res.status_code == 200
@@ -115,18 +115,18 @@ def test_create_from_text_and_iterate_rename_connect():
     )
 
 
-def test_vercel_rewrite_wrapper_restores_post_and_export_paths():
+def test_vercel_entrypoint_handles_post_and_export():
     from api.index import app as vercel_app
 
     vercel_client = TestClient(vercel_app)
     gen = vercel_client.post(
-        "/api/index?__vpath=/api/generate",
+        "/api/generate",
         json={"requirement": "Design a parking lot with floors and spots."},
     )
     assert gen.status_code == 200
     sid = gen.json()["session_id"]
 
-    exp = vercel_client.get(f"/api/index?__vpath=/api/export/{sid}&format=mmd")
+    exp = vercel_client.get(f"/api/export/{sid}?format=mmd")
     assert exp.status_code == 200
     assert "classDiagram" in exp.text
 
