@@ -79,6 +79,11 @@ def test_web_ui_static_assets_served():
         res = client.get(path)
         assert res.status_code == 200
 
+    gzip_res = client.get("/vendor/mermaid.min.js", headers={"Accept-Encoding": "gzip"})
+    assert gzip_res.status_code == 200
+    assert gzip_res.headers.get("content-encoding") == "gzip"
+    assert len(gzip_res.content) < 4_500_000
+
 
 def test_create_from_text_and_iterate_rename_connect():
     mmd = """classDiagram

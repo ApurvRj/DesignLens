@@ -1,11 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
-  "buildCommand": "mkdir -p public && cp -r web/* public/",
-  "outputDirectory": "public",
   "functions": {
     "api/index.py": {
-      "includeFiles": "{data/**,web/index.html,web/info.html,web/favicon.svg}"
+      "includeFiles": "{data/**,web/**}"
     }
   },
   "headers": [

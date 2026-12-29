@@ -196,7 +196,7 @@ class SecurityHeadersMiddleware:
                 set_default(
                     b"content-security-policy",
                     b"default-src 'self'; "
-                    b"script-src 'self' 'unsafe-inline'; "
+                    b"script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
                     b"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
                     b"font-src 'self' https://fonts.gstatic.com data:; "
                     b"img-src 'self' data: blob:; "

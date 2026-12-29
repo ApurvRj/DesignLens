@@ -8,6 +8,7 @@ from typing import Literal, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Path as FastAPIPath, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -49,6 +50,7 @@ app = FastAPI(
     version="1.0.0",
 )
 
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestSizeLimitMiddleware)
 app.add_middleware(
@@ -372,5 +374,5 @@ def info_page() -> FileResponse:
     return FileResponse(WEB_DIR / "info.html")
 
 
-if WEB_DIR.exists() and not os.getenv("VERCEL"):
+if WEB_DIR.exists():
     app.mount("/", StaticFiles(directory=str(WEB_DIR), html=True), name="web")

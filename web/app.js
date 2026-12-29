@@ -1,6 +1,7 @@
 // DesignLens Studio — Light/Dark Blueprint Theme
 
 function initMermaid(isDark) {
+  if (typeof mermaid === "undefined") return;
   mermaid.initialize({
     startOnLoad: false,
     theme: isDark ? "dark" : "base",
