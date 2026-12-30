@@ -187,9 +187,14 @@ def _execute_contract_sync(typed_input: DesignLensInput, options: dict[str, Any]
         return dict(state), was_live_llm_used()
 
     if typed_input.mode == "mermaid":
+        from app.nodes.iterate import parse_mermaid_to_model
+
         xss_errs = check_mermaid_xss(typed_input.text)
         if xss_errs:
             raise ValueError(xss_errs[0])
+        parsed_ents, _ = parse_mermaid_to_model(typed_input.text)
+        if not parsed_ents:
+            raise ValueError("No Mermaid classes or relationships found in diagram text.")
         state = run_iterate(
             current_state={
                 "mode": "generate",
