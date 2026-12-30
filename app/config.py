@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     port: int = 8000
 
     # Security & Rate Limiting
+    devpilot_api_key: str = ""
     rate_limit_enabled: bool = True
     rate_limit_per_minute: int = 120
     rate_limit_llm_per_minute: int = 20

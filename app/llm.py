@@ -1,11 +1,24 @@
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import re
 from typing import Any, Optional
 
 logger = logging.getLogger("designlens.llm")
+
+_llm_used_var: contextvars.ContextVar[bool] = contextvars.ContextVar("designlens_llm_used", default=False)
+
+
+def reset_llm_tracker() -> contextvars.Token[bool]:
+    """Reset per-request live-LLM usage tracker."""
+    return _llm_used_var.set(False)
+
+
+def was_live_llm_used() -> bool:
+    """Return True only if a live Gemini call actually succeeded in this context."""
+    return bool(_llm_used_var.get())
 
 from app.config import settings
 from app.models import (
@@ -63,7 +76,9 @@ class DesignLLMClient:
             if text.startswith("```"):
                 text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
                 text = re.sub(r"\s*```$", "", text)
-            return json.loads(text)
+            parsed = json.loads(text)
+            _llm_used_var.set(True)
+            return parsed
         except Exception as exc:
             logger.warning("Gemini generate_json failed (%s): %s", self.model, exc)
             return None
@@ -83,7 +98,10 @@ class DesignLLMClient:
                 model=self.model,
                 contents=f"{system_prompt}\n\n{user_prompt}",
             )
-            return (resp.text or "").strip() or None
+            out = (resp.text or "").strip() or None
+            if out is not None:
+                _llm_used_var.set(True)
+            return out
         except Exception as exc:
             logger.warning("Gemini generate_text failed (%s): %s", self.model, exc)
             return None

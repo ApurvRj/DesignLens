@@ -1,20 +1,37 @@
 from __future__ import annotations
 
+import asyncio
+import hmac
 import json
 import logging
 import os
+import time
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
-from fastapi import Depends, FastAPI, HTTPException, Path as FastAPIPath, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Path as FastAPIPath, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
 
 from app.config import settings
+from app.contract import (
+    CONTRACT_VERSION,
+    DesignLensInput,
+    Meta,
+    Mode,
+    RunRequest,
+    RunResponse,
+    Status,
+    Tool,
+    ToolError,
+    validate_artifacts,
+    validate_input,
+)
 from app.graph import run_analyze, run_generate, run_iterate
-from app.llm import DesignLLMClient
+from app.llm import DesignLLMClient, reset_llm_tracker, was_live_llm_used
 from app.models import (
     SESSION_ID_REGEX,
     AnalyzeRequest,
@@ -57,7 +74,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "Accept"],
+    allow_headers=["Content-Type", "Accept", "Authorization"],
 )
 
 _limit_llm = enforce_rate_limit("llm", lambda: settings.rate_limit_llm_per_minute)
@@ -135,6 +152,268 @@ def _format_markdown_export(sess: DesignSession, version_num: Optional[int] = No
         lines.append(f"- **v{v.version}**: {v.instruction} (confidence={v.confidence:.2f}, entities={v.entity_count})")
 
     return "\n".join(lines)
+
+
+@app.get("/health")
+def contract_health() -> dict:
+    return {
+        "status": "ok",
+        "tool": Tool.DESIGNLENS.value,
+        "contract_version": CONTRACT_VERSION,
+    }
+
+
+def _verify_devpilot_bearer(authorization: Optional[str]) -> None:
+    expected = settings.devpilot_api_key.strip()
+    if not expected:
+        return
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Invalid or missing Bearer token")
+    provided = authorization[len("Bearer "):].strip()
+    if not hmac.compare_digest(provided, expected):
+        raise HTTPException(status_code=401, detail="Invalid or missing Bearer token")
+
+
+def _execute_contract_sync(typed_input: DesignLensInput, options: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Run existing DesignLens pipeline synchronously and report whether live LLM succeeded."""
+    reset_llm_tracker()
+    include_seq = bool(options.get("include_sequence", typed_input.mode != "code"))
+
+    if typed_input.mode == "prompt":
+        clean_text = sanitize_prompt_input(typed_input.text)
+        if len(clean_text) < 3:
+            raise ValueError("Prompt text must contain at least 3 printable characters.")
+        state = run_generate(clean_text, include_sequence=include_seq)
+        return dict(state), was_live_llm_used()
+
+    if typed_input.mode == "mermaid":
+        xss_errs = check_mermaid_xss(typed_input.text)
+        if xss_errs:
+            raise ValueError(xss_errs[0])
+        state = run_iterate(
+            current_state={
+                "mode": "generate",
+                "title": "Custom Text Diagram",
+                "requirement": "Custom Text Diagram",
+                "entities": [],
+                "relationships": [],
+                "solid_findings": [],
+            },
+            instruction="Contract mermaid input",
+            mermaid_override=typed_input.text,
+            apply_solid_fixes=False,
+            include_sequence=include_seq,
+        )
+        return dict(state), was_live_llm_used()
+
+    # typed_input.mode == "code"
+    lang = typed_input.language or "auto"
+    state = run_analyze(typed_input.text, language=lang, include_sequence=include_seq)
+    return dict(state), was_live_llm_used()
+
+
+@app.post("/run", response_model=RunResponse, dependencies=[Depends(_limit_llm)])
+async def contract_run(
+    req: RunRequest,
+    authorization: Optional[str] = Header(default=None),
+) -> RunResponse:
+    _verify_devpilot_bearer(authorization)
+    started = time.perf_counter()
+    logger.info("contract /run received run_id=%s parent_run_id=%s", req.run_id, req.parent_run_id)
+
+    def _elapsed_ms() -> float:
+        return round((time.perf_counter() - started) * 1000, 2)
+
+    try:
+        typed_input = validate_input(Tool.DESIGNLENS, req.input)
+    except ValidationError as exc:
+        return RunResponse(
+            run_id=req.run_id,
+            tool=Tool.DESIGNLENS,
+            status=Status.FAILED,
+            outcome="invalid_input",
+            confidence=0.0,
+            needs_human_review=False,
+            review_reasons=[],
+            artifacts={},
+            report={"validation_errors": [f"{err['loc']}: {err['msg']}" for err in exc.errors()]},
+            error=None,
+            meta=Meta(
+                contract_version=CONTRACT_VERSION,
+                tool_version=app.version,
+                model=None,
+                mode=Mode.OFFLINE,
+                latency_ms=_elapsed_ms(),
+            ),
+        )
+
+    raw_timeout = req.options.get("timeout_s", 45.0)
+    try:
+        timeout_s = max(1.0, min(90.0, float(raw_timeout)))
+    except (TypeError, ValueError):
+        timeout_s = 45.0
+
+    try:
+        state, live_used = await asyncio.wait_for(
+            asyncio.to_thread(_execute_contract_sync, typed_input, req.options),
+            timeout=timeout_s,
+        )
+    except ValueError as exc:
+        return RunResponse(
+            run_id=req.run_id,
+            tool=Tool.DESIGNLENS,
+            status=Status.FAILED,
+            outcome="parse_failed" if typed_input.mode == "code" else "invalid_input",
+            confidence=0.0,
+            needs_human_review=False,
+            review_reasons=[],
+            artifacts={},
+            report={"reason": str(exc)},
+            error=None,
+            meta=Meta(
+                contract_version=CONTRACT_VERSION,
+                tool_version=app.version,
+                model=None,
+                mode=Mode.OFFLINE,
+                latency_ms=_elapsed_ms(),
+            ),
+        )
+    except (asyncio.TimeoutError, TimeoutError):
+        return RunResponse(
+            run_id=req.run_id,
+            tool=Tool.DESIGNLENS,
+            status=Status.ERROR,
+            outcome="error",
+            confidence=0.0,
+            needs_human_review=False,
+            review_reasons=[],
+            artifacts={},
+            report={},
+            error=ToolError(
+                code="upstream_timeout",
+                message=f"Execution timed out after {timeout_s:.1f}s.",
+                retryable=True,
+            ),
+            meta=Meta(
+                contract_version=CONTRACT_VERSION,
+                tool_version=app.version,
+                model=None,
+                mode=Mode.OFFLINE,
+                latency_ms=_elapsed_ms(),
+            ),
+        )
+    except Exception:
+        logger.exception("contract /run unexpected error run_id=%s", req.run_id)
+        return RunResponse(
+            run_id=req.run_id,
+            tool=Tool.DESIGNLENS,
+            status=Status.ERROR,
+            outcome="error",
+            confidence=0.0,
+            needs_human_review=False,
+            review_reasons=[],
+            artifacts={},
+            report={},
+            error=ToolError(
+                code="internal_error",
+                message="Unexpected internal execution error.",
+                retryable=False,
+            ),
+            meta=Meta(
+                contract_version=CONTRACT_VERSION,
+                tool_version=app.version,
+                model=None,
+                mode=Mode.OFFLINE,
+                latency_ms=_elapsed_ms(),
+            ),
+        )
+
+    # If mermaid mode input yielded zero entities and invalid diagram, mark failed
+    if typed_input.mode == "mermaid" and not state.get("diagram_valid") and not state.get("entities"):
+        return RunResponse(
+            run_id=req.run_id,
+            tool=Tool.DESIGNLENS,
+            status=Status.FAILED,
+            outcome="invalid_mermaid",
+            confidence=0.0,
+            needs_human_review=False,
+            review_reasons=[],
+            artifacts={},
+            report={"validation_errors": list(state.get("validation_errors", []))},
+            error=None,
+            meta=Meta(
+                contract_version=CONTRACT_VERSION,
+                tool_version=app.version,
+                model=None,
+                mode=Mode.OFFLINE,
+                latency_ms=_elapsed_ms(),
+            ),
+        )
+
+    entities = state.get("entities", [])
+    relationships = state.get("relationships", [])
+    patterns = state.get("patterns", [])
+    solid_findings = state.get("solid_findings", [])
+
+    artifacts: dict[str, Any] = {
+        "mermaid": state.get("mermaid", ""),
+        "patterns": [p.model_dump() for p in patterns],
+        "solid_findings": [s.model_dump() for s in solid_findings],
+        "entities": [e.model_dump() for e in entities],
+        "relationships": [r.model_dump() for r in relationships],
+        "sequence_mermaid": state.get("sequence_mermaid", ""),
+    }
+    validate_artifacts(Tool.DESIGNLENS, artifacts)
+
+    confidence = float(state.get("confidence", 0.0))
+    needs_review = bool(state.get("needs_human_review", False))
+    review_reasons = [str(r) for r in state.get("review_reasons", []) if str(r).strip()]
+    if needs_review and not review_reasons:
+        review_reasons = [
+            f"Confidence {confidence:.2f} is below review threshold ({settings.confidence_threshold:.2f})."
+        ]
+
+    status = Status.NEEDS_REVIEW if needs_review else Status.SUCCESS
+    if status == Status.NEEDS_REVIEW:
+        outcome = "needs_review"
+    elif typed_input.mode == "prompt":
+        outcome = "design_generated"
+    elif typed_input.mode == "mermaid":
+        outcome = "diagram_parsed"
+    else:
+        outcome = "code_analyzed"
+
+    report: dict[str, Any] = {
+        "title": state.get("title", ""),
+        "input_mode": typed_input.mode,
+        "language": state.get("language"),
+        "diagram_valid": bool(state.get("diagram_valid", False)),
+        "repairs_needed": int(state.get("repairs_needed", 0)),
+        "validation_errors": list(state.get("validation_errors", [])),
+        "summary": state.get("summary", ""),
+        "entity_count": len(entities),
+        "relationship_count": len(relationships),
+    }
+
+    return RunResponse(
+        run_id=req.run_id,
+        tool=Tool.DESIGNLENS,
+        status=status,
+        outcome=outcome,
+        confidence=confidence,
+        needs_human_review=needs_review,
+        review_reasons=review_reasons,
+        artifacts=artifacts,
+        report=report,
+        error=None,
+        meta=Meta(
+            contract_version=CONTRACT_VERSION,
+            tool_version=app.version,
+            model=settings.gemini_model if live_used else None,
+            mode=Mode.LIVE if live_used else Mode.OFFLINE,
+            latency_ms=_elapsed_ms(),
+        ),
+    )
 
 
 @app.get("/api/health")
